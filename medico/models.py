@@ -37,6 +37,16 @@ class Turno(models.Model):
     hora = models.TimeField(
         verbose_name="Hora del Turno"
     )
+    estado = models.CharField(
+        max_length=20,
+        choices=[
+            ("Pendiente", "Pendiente"),
+            ("Confirmado", "Confirmado"),
+            ("Cancelado", "Cancelado"),
+        ],
+        default="Pendiente",
+        verbose_name="Estado"
+    )
 
     class Meta:
         verbose_name = "Turno"

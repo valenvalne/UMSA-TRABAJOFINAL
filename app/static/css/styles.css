@@ -3747,3 +3747,139 @@ body.admin-app {
   font-size: 12.5px;
   color: #1e40af;
 }
+
+/* ==========================================================================
+   CANAL WHATSAPP · WEBHOOK & SIMULADOR
+   ========================================================================== */
+.wa-sim-grid {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr;
+  gap: 20px;
+}
+
+@media (max-width: 960px) {
+  .wa-sim-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.wa-phone-card,
+.wa-inspector-card {
+  background: #ffffff;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  padding: 16px;
+}
+
+.wa-phone-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border-color);
+  margin-bottom: 12px;
+}
+
+.wa-phone-header small {
+  display: block;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.wa-sender-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+  font-size: 12.5px;
+}
+
+.wa-sender-bar label {
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.wa-quick-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.wa-messages-box {
+  background: #efeae2;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  padding: 12px;
+  height: 300px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.wa-bubble {
+  max-width: 85%;
+  padding: 9px 12px;
+  border-radius: 10px;
+  font-size: 13px;
+  line-height: 1.45;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+}
+
+.wa-bubble-meta {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #475569;
+  margin-bottom: 3px;
+}
+
+.wa-bot {
+  align-self: flex-start;
+  background: #ffffff;
+}
+
+.wa-user {
+  align-self: flex-end;
+  background: #d9fdd3;
+}
+
+.wa-composer {
+  display: flex;
+  gap: 8px;
+}
+
+.wa-json-pre {
+  background: #0f172a;
+  color: #e2e8f0;
+  padding: 12px;
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  max-height: 240px;
+  overflow: auto;
+  margin-top: 8px;
+}
+
+.wa-logs-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 200px;
+  overflow-y: auto;
+  margin-top: 8px;
+}
+
+.wa-log-item {
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-xs);
+  padding: 8px 10px;
+  background: #f8fafc;
+  font-size: 12px;
+}
+
+.wa-log-head {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 3px;
+}

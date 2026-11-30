@@ -13,8 +13,9 @@ class TurnoAdmin(admin.ModelAdmin):
         'profesional',
         'fecha',
         'hora',
+        'estado',
         'registro',
     )
     search_fields = ('id_turno', 'nombre', 'dni', 'profesional')
-    list_filter = ('especialidad', 'profesional', 'fecha')
+    list_filter = ('especialidad', 'profesional', 'fecha', 'estado')
     readonly_fields = ('registro',)

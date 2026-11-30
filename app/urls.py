@@ -42,5 +42,6 @@ urlpatterns = [
     path("api/pagos/presupuesto/", views.pagos_presupuesto_summary_api, name="pagos_presupuesto_summary_api"),
     path("api/pagos/dashboard/", views.pagos_dashboard_api, name="pagos_dashboard_api"),
     path("api/pagos/webhook/mercadopago/", views.mercadopago_webhook_api, name="mercadopago_webhook_api"),
+    path("api/webhook/whatsapp/", views.whatsapp_view, name="whatsapp_webhook"),
 ]
 

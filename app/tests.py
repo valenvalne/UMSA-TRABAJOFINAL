@@ -1,6 +1,7 @@
 import json
 import shutil
 import tempfile
+from datetime import date, time
 from pathlib import Path
 from unittest.mock import patch
 
@@ -15,7 +16,9 @@ from app.local_assistant import (
     process_conversational_message,
     process_local_interaction,
 )
+from app.models import WebhookLog
 from config import urls as config_urls
+from medico.models import Turno
 
 
 class UMSAAppBaseTestCase(TestCase):
@@ -669,3 +672,117 @@ class PagosModuleTests(UMSAAppBaseTestCase):
         self.assertIn(res_wh1["status"], ["success", "pending_credentials", "already_processed"])
         res_wh2 = pagos.process_mercadopago_webhook(payload=payload, headers={"x-signature": "test"})
         self.assertIn(res_wh2["status"], ["already_processed", "pending_credentials"])
+
+
+class WhatsAppWebhookTests(UMSAAppBaseTestCase):
+    """Tests para el endpoint webhook de WhatsApp y el simulador en /panel/."""
+
+    def setUp(self):
+        super().setUp()
+        self.turno = Turno.objects.create(
+            id_turno="UMSA-WA001",
+            nombre="Carlos López",
+            dni="35123456",
+            telefono="2325 411111",
+            especialidad="Clínica Médica",
+            profesional="Dr. Lecouna",
+            fecha=date(2026, 6, 15),
+            hora=time(10, 30),
+        )
+
+    def test_whatsapp_consulta_turno_por_dni_y_formatos_payload(self):
+        # 1. JSON simple (simulador /panel/)
+        resp = self.client.post(
+            "/api/webhook/whatsapp/",
+            data=json.dumps({"message": "turno DNI 35123456", "from": "+5491135123456"}),
+            content_type="application/json",
+        )
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertTrue(data["ok"])
+        self.assertTrue(data["found"])
+        self.assertEqual(data["action"], "consultar")
+        self.assertIn("15/06/2026", data["reply"])
+        self.assertIn("10:30", data["reply"])
+        self.assertEqual(data["turnos"][0]["id_turno"], "UMSA-WA001")
+        self.assertTrue(WebhookLog.objects.filter(provider="whatsapp").exists())
+
+        # 2. Form-urlencoded (Twilio style)
+        resp_twilio = self.client.post(
+            "/api/webhook/whatsapp/",
+            {"Body": "turno DNI 35123456", "From": "whatsapp:+5491135123456"},
+        )
+        self.assertEqual(resp_twilio.status_code, 200)
+        self.assertIn("15/06/2026", resp_twilio.json()["reply"])
+
+        # 3. Meta WhatsApp Cloud API style
+        meta_payload = {
+            "entry": [{
+                "changes": [{
+                    "value": {
+                        "messages": [{
+                            "id": "wamid.test123",
+                            "from": "5491135123456",
+                            "text": {"body": "turno DNI 35123456"},
+                        }]
+                    }
+                }]
+            }]
+        }
+        resp_meta = self.client.post(
+            "/api/webhook/whatsapp/",
+            data=json.dumps(meta_payload),
+            content_type="application/json",
+        )
+        self.assertEqual(resp_meta.status_code, 200)
+        self.assertIn("10:30", resp_meta.json()["reply"])
+
+    def test_whatsapp_confirmar_y_cancelar_turno_actualiza_modelo(self):
+        resp_conf = self.client.post(
+            "/api/webhook/whatsapp/",
+            data=json.dumps({"message": "confirmar DNI 35123456"}),
+            content_type="application/json",
+        )
+        self.assertEqual(resp_conf.status_code, 200)
+        data_conf = resp_conf.json()
+        self.assertTrue(data_conf["found"])
+        self.assertEqual(data_conf["action"], "confirmar")
+        self.assertEqual(data_conf["turno"]["estado"], "Confirmado")
+        self.turno.refresh_from_db()
+        self.assertEqual(self.turno.estado, "Confirmado")
+
+        resp_cancel = self.client.post(
+            "/api/webhook/whatsapp/",
+            data=json.dumps({"message": "cancelar UMSA-WA001"}),
+            content_type="application/json",
+        )
+        self.assertEqual(resp_cancel.status_code, 200)
+        self.assertEqual(resp_cancel.json()["turno"]["estado"], "Cancelado")
+        self.turno.refresh_from_db()
+        self.assertEqual(self.turno.estado, "Cancelado")
+
+    def test_whatsapp_dni_inexistente_y_verificacion_get_y_simulador_panel(self):
+        resp_none = self.client.post(
+            "/api/webhook/whatsapp/",
+            data=json.dumps({"message": "turno DNI 99888777"}),
+            content_type="application/json",
+        )
+        self.assertEqual(resp_none.status_code, 200)
+        self.assertFalse(resp_none.json()["found"])
+
+        # Meta verification challenge
+        resp_challenge = self.client.get(
+            "/api/webhook/whatsapp/",
+            {"hub.mode": "subscribe", "hub.verify_token": "umsa_whatsapp_verify", "hub.challenge": "123456"},
+        )
+        self.assertEqual(resp_challenge.status_code, 200)
+        self.assertEqual(resp_challenge.content.decode("utf-8"), "123456")
+
+        # Simulator present in authenticated /panel/
+        self.authenticate_client()
+        resp_panel = self.client.get("/panel/")
+        self.assertEqual(resp_panel.status_code, 200)
+        html = resp_panel.content.decode("utf-8")
+        self.assertIn("tab-whatsapp", html)
+        self.assertIn("waSimulatorForm", html)
+        self.assertIn("/api/webhook/whatsapp/", html)
