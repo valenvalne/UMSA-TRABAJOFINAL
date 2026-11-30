@@ -24,6 +24,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const consultaPanel = document.getElementById("consulta-panel");
   const confirmacionPanel = document.getElementById("confirmacion");
   const confirmacionDetalle = document.getElementById("confirmacion-detalle");
+  const confirmacionFeriadoAviso = document.getElementById("confirmacion-feriado-aviso");
 
   const turnoForm = document.getElementById("turno-form");
   const turnoError = document.getElementById("turno-error");
@@ -251,11 +252,11 @@ document.addEventListener("DOMContentLoaded", () => {
           headers: headers
         });
 
-        if (!response.ok) {
-          throw new Error("No se pudo guardar el turno.");
-        }
+        const data = await response.json().catch(() => ({}));
 
-        const data = await response.json();
+        if (!response.ok || !data.ok) {
+          throw new Error(data.error || "No se pudo guardar el turno.");
+        }
 
         const apptConfirmado = {
           idTurno: data.id_turno,
@@ -266,7 +267,9 @@ document.addEventListener("DOMContentLoaded", () => {
           profesional,
           fecha,
           hora,
-          estado: "Solicitud recibida"
+          estado: "Solicitud recibida",
+          esFeriado: Boolean(data.es_feriado),
+          avisoFeriado: data.aviso_feriado || null
         };
 
         guardarTurnoLocal(apptConfirmado);
@@ -539,6 +542,16 @@ document.addEventListener("DOMContentLoaded", () => {
   // ===================================================================
 
   function mostrarConfirmacion(appt) {
+    if (confirmacionFeriadoAviso) {
+      if (appt.avisoFeriado) {
+        confirmacionFeriadoAviso.textContent = `⚠️ ${appt.avisoFeriado}`;
+        confirmacionFeriadoAviso.hidden = false;
+      } else {
+        confirmacionFeriadoAviso.textContent = "";
+        confirmacionFeriadoAviso.hidden = true;
+      }
+    }
+
     confirmacionDetalle.innerHTML = `
       <div><dt>Paciente</dt><dd>${escapeHtml(appt.nombre)}</dd></div>
       <div><dt>DNI</dt><dd>${escapeHtml(appt.dni)}</dd></div>

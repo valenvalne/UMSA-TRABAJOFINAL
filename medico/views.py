@@ -14,6 +14,7 @@ logger = logging.getLogger(__name__)
 DEFAULT_APPS_SCRIPT_URL = (
     "https://script.google.com/macros/s/AKfycbzMm1Z-NmUE7eyaySRKPYLTjYInRB4JpY_1gybHAiXHTZmBJs8n7O_8J5poovR2wOS1/exec"
 )
+FERIADOS_API_BASE_URL = "https://api.argentinadatos.com/v1/feriados"
 
 AUTHORIZED_USERS = {
     "valentinagalo12@gmail.com": "1234",
@@ -80,10 +81,56 @@ def logout_view(request):
     return redirect('/login/')
 
 
+def consultar_feriado_nacional(fecha_obj):
+    """
+    Consulta en vivo la API pública de feriados nacionales de ArgentinaDatos
+    para verificar si `fecha_obj` corresponde a un feriado nacional.
+    Ante errores de red o respuesta inválida, degrada sin interrumpir el turno.
+    """
+    fecha_iso = fecha_obj.isoformat()
+    base_url = getattr(settings, 'FERIADOS_API_URL', FERIADOS_API_BASE_URL).rstrip('/')
+    url = f"{base_url}/{fecha_obj.year}"
+
+    try:
+        res = requests.get(url, timeout=5)
+        res.raise_for_status()
+        feriados = res.json()
+        if not isinstance(feriados, list):
+            raise ValueError("Formato inesperado en la respuesta de feriados.")
+
+        for item in feriados:
+            if isinstance(item, dict) and item.get('fecha') == fecha_iso:
+                return {
+                    'checked': True,
+                    'es_feriado': True,
+                    'fecha': fecha_iso,
+                    'nombre': item.get('nombre') or 'Feriado nacional',
+                    'tipo': item.get('tipo') or '',
+                }
+
+        return {
+            'checked': True,
+            'es_feriado': False,
+            'fecha': fecha_iso,
+            'nombre': None,
+            'tipo': None,
+        }
+    except Exception as exc:
+        logger.warning(f"No se pudo consultar la API externa de feriados ({url}): {exc}")
+        return {
+            'checked': False,
+            'es_feriado': False,
+            'fecha': fecha_iso,
+            'nombre': None,
+            'tipo': None,
+        }
+
+
 def crear_turno(request):
     """
     Creación y confirmación de turno.
-    Sincroniza con Google Sheets (Google Apps Script) y persiste en Django.
+    Valida en tiempo real si la fecha elegida es feriado nacional,
+    sincroniza con Google Sheets (Google Apps Script) y persiste en Django.
     """
     if request.method == 'POST':
         nombre = request.POST.get('nombre', '').strip()
@@ -108,6 +155,15 @@ def crear_turno(request):
                 'ok': False,
                 'error': 'Formato de fecha u hora no válido.'
             }, status=400)
+
+        feriado_info = consultar_feriado_nacional(fecha_obj)
+        aviso_feriado = None
+        if feriado_info['es_feriado']:
+            tipo_txt = f" ({feriado_info['tipo']})" if feriado_info.get('tipo') else ""
+            aviso_feriado = (
+                f"Aviso: el {fecha_obj.strftime('%d/%m/%Y')} es feriado nacional "
+                f"({feriado_info['nombre']}{tipo_txt}). La secretaría confirmará la atención disponible."
+            )
 
         id_generado = f"UMSA-{uuid.uuid4().hex[:8].upper()}"
         sheets_synced = False
@@ -166,6 +222,10 @@ def crear_turno(request):
             'ok': True,
             'id_turno': turno.id_turno,
             'sheets_synced': sheets_synced,
+            'es_feriado': feriado_info['es_feriado'],
+            'feriado_checked': feriado_info['checked'],
+            'feriado': feriado_info if feriado_info['es_feriado'] else None,
+            'aviso_feriado': aviso_feriado,
         })
 
     return JsonResponse({
