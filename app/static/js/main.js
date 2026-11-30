@@ -58,6 +58,7 @@ document.addEventListener("DOMContentLoaded", () => {
     "tab-historial-presupuestos": "Historial de Presupuestos",
     "tab-pagos": "Medios de Pago y Cobranzas",
     "tab-web-umsa": "Sitio Web & Turnos UMSA",
+    "tab-whatsapp": "Canal WhatsApp (Webhook & Simulador)",
     "tab-chat": "Asistente UMSA",
     "tab-archivos": "Archivos",
     "tab-memoria": "Memoria",
@@ -2114,6 +2115,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const pagoImporteInput = document.getElementById("pagoImporteInput");
   const pagoEstadoSelect = document.getElementById("pagoEstadoSelect");
   const pagoOperacionInput = document.getElementById("pagoOperacionInput");
+  const pagoEmailInput = document.getElementById("pagoEmailInput");
   const pagoObservacionesInput = document.getElementById("pagoObservacionesInput");
   const pagoExcedenteWrap = document.getElementById("pagoExcedenteWrap");
   const pagoPermitirExcedente = document.getElementById("pagoPermitirExcedente");
@@ -2794,6 +2796,7 @@ document.addEventListener("DOMContentLoaded", () => {
         importe: imp,
         estado: pagoEstadoSelect ? pagoEstadoSelect.value : "pagado",
         numero_operacion: pagoOperacionInput ? pagoOperacionInput.value.trim() : "",
+        email: pagoEmailInput ? pagoEmailInput.value.trim() : "",
         observaciones: pagoObservacionesInput ? pagoObservacionesInput.value.trim() : "",
         permitir_excedente: pagoPermitirExcedente ? pagoPermitirExcedente.checked : false,
       };
@@ -2817,7 +2820,11 @@ document.addEventListener("DOMContentLoaded", () => {
           await refreshPagosSection();
           loadHistorialPresupuestos();
           refreshDashboardMetrics();
-          alert(`✅ Pago registrado con éxito para el presupuesto ${num}. Saldo pendiente: $ ${formatMoney(data.presupuesto_summary?.saldo_pendiente)}`);
+          const emailInfo = data.pago?.email_notificacion;
+          const pdfMsg = emailInfo?.sent
+            ? `\n📄 Presupuesto PDF enviado automáticamente a ${emailInfo.email}.`
+            : "";
+          alert(`✅ Pago registrado con éxito para el presupuesto ${num}. Saldo pendiente: $ ${formatMoney(data.presupuesto_summary?.saldo_pendiente)}${pdfMsg}`);
         } else {
           alert("Error al registrar pago: " + (data.error || ""));
         }
@@ -3277,6 +3284,114 @@ document.addEventListener("DOMContentLoaded", () => {
   attachHistorialRowEvents();
   initCuotasSimulator();
   initPagosBannersAndFilters();
+
+  // =========================================================================
+  // 14. SIMULADOR DE CANAL WHATSAPP (WEBHOOK)
+  // =========================================================================
+  const waForm = document.getElementById("waSimulatorForm");
+  const waMessageInput = document.getElementById("waMessageInput");
+  const waSenderInput = document.getElementById("waSenderInput");
+  const waMessagesBox = document.getElementById("waMessagesBox");
+  const waJsonResponse = document.getElementById("waJsonResponse");
+  const waLogsList = document.getElementById("waLogsList");
+  const waRefreshLogsBtn = document.getElementById("waRefreshLogsBtn");
+
+  function appendWaBubble(role, text, metaLabel) {
+    if (!waMessagesBox) return;
+    const bubble = document.createElement("div");
+    bubble.className = `wa-bubble ${role === "user" ? "wa-user" : "wa-bot"}`;
+    bubble.innerHTML = `
+      <div class="wa-bubble-meta">${escapeHtml(metaLabel)}</div>
+      <div>${renderSimpleMarkdown(text)}</div>
+    `;
+    waMessagesBox.appendChild(bubble);
+    waMessagesBox.scrollTop = waMessagesBox.scrollHeight;
+  }
+
+  function renderWaLogs(logs) {
+    if (!waLogsList) return;
+    if (!Array.isArray(logs) || logs.length === 0) {
+      waLogsList.innerHTML = '<p class="muted-text">No hay eventos registrados todavía.</p>';
+      return;
+    }
+    waLogsList.innerHTML = logs.map(log => `
+      <div class="wa-log-item">
+        <div class="wa-log-head">
+          <strong>${escapeHtml(log.action || "evento")}</strong>
+          <span class="muted-text">${escapeHtml(log.created_at || "")}</span>
+        </div>
+        <div class="wa-log-msg"><code>${escapeHtml(log.from || "-")}</code>: ${escapeHtml(log.message || "")}</div>
+      </div>
+    `).join("");
+  }
+
+  async function refreshWaLogs() {
+    try {
+      const resp = await fetch("/api/webhook/whatsapp/");
+      const data = await resp.json();
+      if (data && data.ok) {
+        renderWaLogs(data.logs || []);
+      }
+    } catch (err) {
+      console.warn("No se pudieron cargar los logs de WhatsApp:", err);
+    }
+  }
+
+  async function sendWaSimulatedMessage(msgText) {
+    const message = (msgText || "").trim();
+    const sender = (waSenderInput && waSenderInput.value.trim()) || "+5491135123456";
+    if (!message) return;
+
+    appendWaBubble("user", message, sender);
+    if (waMessageInput) waMessageInput.value = "";
+
+    try {
+      const resp = await fetch("/api/webhook/whatsapp/", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-CSRFToken": getCsrf()
+        },
+        body: JSON.stringify({ message, from: sender })
+      });
+      const data = await resp.json();
+      if (waJsonResponse) {
+        waJsonResponse.textContent = JSON.stringify(data, null, 2);
+      }
+      if (data && data.ok) {
+        appendWaBubble("bot", data.reply || "Procesado.", `Bot UMSA · ${data.action || "webhook"}`);
+        if (data.logs) renderWaLogs(data.logs);
+      } else {
+        appendWaBubble("bot", (data && data.error) || "Error procesando webhook.", "Error");
+      }
+    } catch (err) {
+      appendWaBubble("bot", "No se pudo conectar con /api/webhook/whatsapp/.", "Error de red");
+    }
+  }
+
+  if (waForm) {
+    waForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      sendWaSimulatedMessage(waMessageInput ? waMessageInput.value : "");
+    });
+  }
+
+  document.querySelectorAll(".wa-quick-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const msg = btn.getAttribute("data-wa-msg") || "";
+      if (waMessageInput) waMessageInput.value = msg;
+      sendWaSimulatedMessage(msg);
+    });
+  });
+
+  if (waRefreshLogsBtn) {
+    waRefreshLogsBtn.addEventListener("click", refreshWaLogs);
+  }
+
+  const navBtnWhatsapp = document.getElementById("navBtnWhatsapp");
+  if (navBtnWhatsapp) {
+    navBtnWhatsapp.addEventListener("click", refreshWaLogs);
+  }
 
 });
 

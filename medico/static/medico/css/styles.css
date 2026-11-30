@@ -504,6 +504,13 @@ h1 {
   font-weight: 600;
 }
 
+.warning-message {
+  color: #7c4a03;
+  border-left: 4px solid #d97706;
+  background: #fef3c7;
+  font-weight: 600;
+}
+
 /* PANEL DE CONSULTA DE TURNO */
 .search-form {
   display: grid;

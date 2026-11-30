@@ -82,6 +82,12 @@
           <span class="badge badge-success" style="font-size:0.65rem; padding: 2px 6px; margin-left:auto; border-radius: 9999px;">Online</span>
         </button>
 
+        <button type="button" class="sidebar-link" data-tab="tab-whatsapp" id="navBtnWhatsapp">
+          <span class="link-icon">💬</span>
+          <span class="link-label">WhatsApp Bot</span>
+          <span class="badge badge-success" style="font-size:0.65rem; padding: 2px 6px; margin-left:auto; border-radius: 9999px;">Webhook</span>
+        </button>
+
         <a href="/sitio/" target="_blank" class="sidebar-link" id="navLinkSitioFull" style="text-decoration:none;">
           <span class="link-icon">↗️</span>
           <span class="link-label">Abrir en pestaña</span>
@@ -971,6 +977,92 @@
             </div>
             <div class="panel-body" style="flex: 1; padding: 0; margin: 0; overflow: hidden; background: #ffffff;">
               <iframe id="umsaWebIframe" src="/sitio/" style="width: 100%; height: 100%; border: none; display: block;" title="Página Web UMSA Centro Médico y Turnos"></iframe>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================================================================= -->
+        <!-- PESTAÑA: CANAL WHATSAPP (WEBHOOK + SIMULADOR) -->
+        <!-- ================================================================= -->
+        <section class="view-pane" id="tab-whatsapp">
+          <div class="panel-card">
+            <div class="panel-header">
+              <div class="panel-title-group">
+                <h3>💬 Canal WhatsApp · Webhook &amp; Simulador de Turnos</h3>
+                <span class="badge badge-success">POST /api/webhook/whatsapp/</span>
+              </div>
+              <div class="panel-actions-group">
+                <button type="button" class="btn btn-sm btn-outline" id="waRefreshLogsBtn">
+                  🔄 Actualizar Logs
+                </button>
+              </div>
+            </div>
+
+            <div class="panel-body">
+              <div class="wa-sim-grid">
+                <!-- Columna izquierda: Simulador conversacional WhatsApp -->
+                <div class="wa-phone-card">
+                  <div class="wa-phone-header">
+                    <div>
+                      <strong>UMSA Centro Médico · WhatsApp Bot</strong>
+                      <small>Endpoint activo: <code>/api/webhook/whatsapp/</code></small>
+                    </div>
+                    <span class="badge badge-success">En línea</span>
+                  </div>
+
+                  <div class="wa-sender-bar">
+                    <label for="waSenderInput">Teléfono remitente:</label>
+                    <input type="text" id="waSenderInput" class="form-control" value="+5491135123456" placeholder="+54911..." />
+                  </div>
+
+                  <div class="wa-quick-chips">
+                    <button type="button" class="chat-suggestion-chip wa-quick-btn" data-wa-msg="turno DNI 35123456">
+                      📅 turno DNI 35123456
+                    </button>
+                    <button type="button" class="chat-suggestion-chip wa-quick-btn" data-wa-msg="confirmar DNI 35123456">
+                      ✅ confirmar DNI 35123456
+                    </button>
+                    <button type="button" class="chat-suggestion-chip wa-quick-btn" data-wa-msg="cancelar DNI 35123456">
+                      ❌ cancelar DNI 35123456
+                    </button>
+                    <button type="button" class="chat-suggestion-chip wa-quick-btn" data-wa-msg="ayuda">
+                      ❓ ayuda
+                    </button>
+                  </div>
+
+                  <div class="wa-messages-box" id="waMessagesBox" aria-live="polite">
+                    <div class="wa-bubble wa-bot">
+                      <div class="wa-bubble-meta">Bot UMSA · Webhook</div>
+                      <div>Hola 👋 Probá el webhook enviando por ejemplo <code>turno DNI 35123456</code> o <code>confirmar DNI 35123456</code> para consultar o confirmar turnos reales del modelo <code>Turno</code>.</div>
+                    </div>
+                  </div>
+
+                  <form id="waSimulatorForm" class="wa-composer">
+                    <input
+                      type="text"
+                      id="waMessageInput"
+                      class="form-control"
+                      placeholder="Escribí un mensaje (ej: turno DNI 35123456)..."
+                      required
+                    />
+                    <button type="submit" class="btn btn-primary" id="waSendBtn">Enviar</button>
+                  </form>
+                </div>
+
+                <!-- Columna derecha: Respuesta JSON y Logs de WebhookLog -->
+                <div class="wa-inspector-card">
+                  <h4>📦 Última respuesta JSON del Webhook</h4>
+                  <pre id="waJsonResponse" class="wa-json-pre">{
+  "endpoint": "/api/webhook/whatsapp/",
+  "status": "Esperando mensaje simulado..."
+}</pre>
+
+                  <h4 style="margin-top: 16px;">📜 Auditoría reciente (<code>WebhookLog</code>)</h4>
+                  <div id="waLogsList" class="wa-logs-list">
+                    <p class="muted-text">Aún no se registraron eventos en esta sesión.</p>
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
         </section>
@@ -2558,6 +2650,11 @@
             <div class="form-group mb-2">
               <label for="pagoOperacionInput"><strong>N° de Operación / Comprobante / Ticket POS:</strong> <small class="text-muted">(Opcional)</small></label>
               <input type="text" id="pagoOperacionInput" name="numero_operacion" class="form-control" placeholder="Ej: TRF-982341 / TKT-4412">
+            </div>
+
+            <div class="form-group mb-2">
+              <label for="pagoEmailInput"><strong>Email para envío automático del PDF:</strong> <small class="text-muted">(Opcional)</small></label>
+              <input type="email" id="pagoEmailInput" name="email" class="form-control" placeholder="cliente@ejemplo.com">
             </div>
 
             <div class="form-group mb-2">

@@ -1,18 +1,47 @@
-__pycache__
-*.pyc
-*.pyo
-*.pyd
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
 .Python
-.env
-.venv
-env/
+
+# Virtual environments
+.venv/
 venv/
-.git
+env/
+ENV/
+
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# Git
+.git/
 .gitignore
-*.log
-.vscode
-.idea
+
+# Databases
 *.sqlite3
+*.sqlite3-journal
+db.sqlite3
+umsa_db/
 umsa_db
-.antigravity-ide
-.gemini
+
+# Django build artifacts & uploaded media
+staticfiles/
+media/
+files_storage/media/
+
+# Tests & scratch
+scratch/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Logs, IDE & OS
+*.log
+.vscode/
+.idea/
+.antigravity-ide/
+.gemini/
+.DS_Store
+Thumbs.db

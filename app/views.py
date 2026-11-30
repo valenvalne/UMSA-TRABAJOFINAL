@@ -3,9 +3,10 @@ import os
 import re
 import logging
 from pathlib import Path
-from django.http import JsonResponse, FileResponse, Http404
+from django.http import JsonResponse, FileResponse, Http404, HttpResponse
 from django.shortcuts import render
-from django.views.decorators.http import require_GET, require_POST
+from django.views.decorators.csrf import csrf_exempt
+from django.views.decorators.http import require_GET, require_POST, require_http_methods
 from anthropic import Anthropic
 
 logger = logging.getLogger(__name__)
@@ -57,6 +58,12 @@ from .pagos import (
     process_mercadopago_webhook,
 )
 from .ai_engine import get_available_ai_provider, query_llm_intelligence
+from .whatsapp import (
+    extract_whatsapp_payload,
+    process_whatsapp_message,
+    log_whatsapp_webhook,
+    get_recent_whatsapp_logs,
+)
 
 def index(request):
     """
@@ -806,6 +813,52 @@ def mercadopago_webhook_api(request):
     except Exception as exc:
         logger.error(f"Error en webhook Mercado Pago: {exc}")
         return JsonResponse({"ok": False, "error": str(exc)}, status=400)
+
+
+@csrf_exempt
+@require_http_methods(["GET", "POST"])
+def whatsapp_view(request):
+    """
+    Webhook bidireccional para canal WhatsApp (Twilio / Meta Cloud API / Simulador /panel/).
+    - GET: verificación de webhook (hub.challenge) o estado + últimos logs.
+    - POST: recibe mensajes como 'turno DNI 35123456' o 'confirmar DNI 35123456'
+      y responde fecha/hora/estado desde medico.Turno registrando auditoría en WebhookLog.
+    """
+    if request.method == "GET":
+        hub_mode = request.GET.get("hub.mode", "")
+        hub_token = request.GET.get("hub.verify_token", "")
+        hub_challenge = request.GET.get("hub.challenge", "")
+        if hub_mode == "subscribe" and hub_challenge:
+            expected_token = os.environ.get("WHATSAPP_VERIFY_TOKEN", "umsa_whatsapp_verify")
+            if hub_token == expected_token:
+                return HttpResponse(hub_challenge, content_type="text/plain")
+            return JsonResponse({"ok": False, "error": "Token de verificación inválido."}, status=403)
+
+        return JsonResponse({
+            "ok": True,
+            "channel": "whatsapp",
+            "endpoint": "/api/webhook/whatsapp/",
+            "logs": get_recent_whatsapp_logs(limit=10),
+        })
+
+    message, sender, raw_payload, event_id = extract_whatsapp_payload(request)
+    if not message:
+        return JsonResponse({
+            "ok": False,
+            "error": "El mensaje de WhatsApp no puede estar vacío."
+        }, status=400)
+
+    result = process_whatsapp_message(message, sender=sender)
+    log_entry = log_whatsapp_webhook(event_id, sender, message, raw_payload, result)
+
+    return JsonResponse({
+        **result,
+        "channel": "whatsapp",
+        "from": sender,
+        "message": message,
+        "webhook_log_id": log_entry.id,
+        "logs": get_recent_whatsapp_logs(limit=10),
+    })
 
 
 def umsa_web_view(request):

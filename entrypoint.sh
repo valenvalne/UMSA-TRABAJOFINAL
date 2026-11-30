@@ -26,6 +26,7 @@ EOF
 # Ejecutar migraciones automáticas
 echo "Aplicando migraciones de base de datos..."
 python manage.py migrate --noinput
+python manage.py seed_users
 
 # Recopilar archivos estáticos si no están presentes (por ejemplo, al montar volúmenes en local)
 if [ ! -d "/app/staticfiles" ] || [ -z "$(ls -A /app/staticfiles 2>/dev/null)" ]; then

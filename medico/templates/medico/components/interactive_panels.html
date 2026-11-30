@@ -10,7 +10,7 @@
       <button class="close-panel" type="button" aria-label="Cerrar formulario" data-close-panel>×</button>
     </div>
 
-    <form id="turno-form" method="POST" action="{% url 'crear_turno' %}" novalidate>
+    <form id="turno-form" method="POST" action="{% url 'crear_turno' %}" enctype="multipart/form-data" novalidate>
       {% csrf_token %}
       <div class="form-grid">
         <label class="field field-wide" for="turno-nombre">
@@ -63,6 +63,19 @@
             <option value="19:00">19:00</option>
           </select>
         </label>
+        <label class="field field-wide" for="orden_medica">
+          <span>Orden médica / Foto adjunta (opcional)</span>
+          <input type="file" name="orden_medica" id="orden_medica" accept="image/*" />
+        </label>
+        <div class="field field-wide">
+          <span>Ubicación GPS del paciente (opcional)</span>
+          <div style="display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap;">
+            <button type="button" class="text-button" id="btn-obtener-gps">📍 Capturar ubicación GPS</button>
+            <span id="gps-status-text" class="form-note" style="margin: 0;">Sin ubicación adjunta</span>
+          </div>
+          <input type="hidden" name="latitud" id="turno-latitud" />
+          <input type="hidden" name="longitud" id="turno-longitud" />
+        </div>
       </div>
       <p class="form-note">Todos los campos son obligatorios.</p>
       <div id="turno-error" class="form-message error-message" role="alert" hidden></div>
@@ -98,6 +111,7 @@
       <p class="eyebrow">ESTADO DEL TURNO</p>
       <h2>Turno solicitado correctamente</h2>
       <p>Recibimos la solicitud. La secretaría podrá comunicarse para validar la disponibilidad.</p>
+      <div id="confirmacion-feriado-aviso" class="form-message warning-message" role="status" hidden></div>
       <dl id="confirmacion-detalle" class="appointment-detail"></dl>
       <button class="text-button" type="button" data-new-appointment>Solicitar otro turno</button>
     </div>

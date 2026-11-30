@@ -1,13 +1,46 @@
+# Python
 __pycache__/
 *.py[cod]
-*.sqlite3
-.env
+*$py.class
+*.egg-info/
+.Python
+
+# Virtual environments
 .venv/
 venv/
-.vscode/
-.idea/
-*.log
-staticfiles/
-media/
+env/
+ENV/
+
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# Databases
+*.sqlite3
+*.sqlite3-journal
+db.sqlite3
 umsa_db/
 umsa_db
+
+# Django static & media
+staticfiles/
+media/
+files_storage/media/
+
+# Tests & coverage
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Temporary / scratch
+scratch/
+*.log
+
+# IDE & OS
+.vscode/
+.idea/
+.antigravity-ide/
+.gemini/
+.DS_Store
+Thumbs.db
