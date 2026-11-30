@@ -5,8 +5,9 @@ import requests
 from datetime import datetime
 from django.conf import settings
 from django.shortcuts import render, redirect
-from django.contrib.auth import authenticate, login, logout
+from django.contrib.auth import authenticate, get_user_model, login, logout
 from django.http import JsonResponse
+from django.utils.http import url_has_allowed_host_and_scheme
 from .models import Turno
 
 logger = logging.getLogger(__name__)
@@ -15,11 +16,6 @@ DEFAULT_APPS_SCRIPT_URL = (
     "https://script.google.com/macros/s/AKfycbzMm1Z-NmUE7eyaySRKPYLTjYInRB4JpY_1gybHAiXHTZmBJs8n7O_8J5poovR2wOS1/exec"
 )
 FERIADOS_API_BASE_URL = "https://api.argentinadatos.com/v1/feriados"
-
-AUTHORIZED_USERS = {
-    "valentinagalo12@gmail.com": "1234",
-    "mauriciocasals90@gmail.com": "1234",
-}
 
 
 def inicio(request):
@@ -32,19 +28,10 @@ def inicio(request):
 
 def login_view(request):
     """
-    Pantalla previa de autenticación requerida para acceder a toda la plataforma.
-    Credenciales autorizadas:
-      Email: valentinagalo12@gmail.com
-      Password: 1234
+    Pantalla previa de autenticación mediante usuarios reales de Django
+    (creados con User.objects.create_user() y contraseñas hasheadas).
     """
-    is_authenticated = (
-        request.session.get('authenticated_user', '').lower() in AUTHORIZED_USERS or
-        (request.user.is_authenticated and (
-            request.user.username.lower() in AUTHORIZED_USERS or 
-            request.user.email.lower() in AUTHORIZED_USERS
-        ))
-    )
-    if is_authenticated:
+    if request.user.is_authenticated and request.user.is_active:
         return redirect('/')
 
     error = None
@@ -55,15 +42,21 @@ def login_view(request):
         password = request.POST.get('password', '').strip()
         email_val = email
 
-        if email in AUTHORIZED_USERS and AUTHORIZED_USERS[email] == password:
-            request.session['authenticated_user'] = email
-            user = authenticate(request, username=email, password=password)
-            if user:
-                login(request, user)
+        user = authenticate(request, username=email, password=password)
+        if user is None and email:
+            User = get_user_model()
+            matched_user = User.objects.filter(email__iexact=email).first()
+            if matched_user:
+                user = authenticate(request, username=matched_user.username, password=password)
+
+        if user is not None and user.is_active:
+            login(request, user)
             next_url = request.GET.get('next') or request.POST.get('next') or '/'
+            if not url_has_allowed_host_and_scheme(next_url, allowed_hosts={request.get_host()}):
+                next_url = '/'
             return redirect(next_url)
-        else:
-            error = 'Credenciales no válidas. Verifique su correo electrónico y contraseña.'
+
+        error = 'Credenciales no válidas. Verifique su correo electrónico y contraseña.'
 
     return render(request, 'medico/login.html', {
         'error': error,
@@ -76,7 +69,6 @@ def logout_view(request):
     """
     Cierre de sesión y redirección a la pantalla de login.
     """
-    request.session.flush()
     logout(request)
     return redirect('/login/')
 

@@ -16,13 +16,15 @@ Sistema integral de **UMSA Centro Médico ("Apostá a la vida")** que integra en
 
 ---
 
-## 🔑 Credenciales de Acceso
+## 🔑 Acceso y Usuarios de Django
 
-El sistema cuenta con autenticación segura para administradores y rol Kiosco:
+El sistema utiliza autenticación nativa de Django (`django.contrib.auth`) con contraseñas hasheadas mediante `User.objects.create_user()`.
 
-- **Email:** `valentinagalo12@gmail.com`
-- **Contraseña:** `1234`
-*(Usuario secundario docente: `mauriciocasals90@gmail.com` / `1234`)*
+Podés crear un usuario autorizado localmente con:
+```bash
+python manage.py seed_users --email tu_correo@ejemplo.com --password tu_clave_segura --staff
+```
+*(O bien usando `python manage.py createsuperuser`, o configurando `UMSA_ADMIN_EMAIL` y `UMSA_ADMIN_PASSWORD` en `.env`.)*
 
 ---
 

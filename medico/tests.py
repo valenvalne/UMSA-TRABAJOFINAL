@@ -1,7 +1,13 @@
+from io import StringIO
+from pathlib import Path
+import tempfile
 from unittest.mock import MagicMock, patch
 import requests
+from django.contrib.auth import get_user_model
+from django.core.management import call_command
 from django.test import Client, TestCase
 
+from app import pagos, services, views as app_views
 from .models import Turno
 
 
@@ -104,3 +110,104 @@ class CrearTurnoFeriadosTests(TestCase):
         resp_bad = self.client.post("/crear-turno/", bad_date)
         self.assertEqual(resp_bad.status_code, 400)
         self.assertFalse(resp_bad.json()["ok"])
+
+
+class AuthMiddlewareAndUserAuthTests(TestCase):
+    """Pruebas de autenticación con Django User.objects.create_user() y AuthRequiredMiddleware."""
+
+    def setUp(self):
+        self._tmp_dir = tempfile.TemporaryDirectory()
+        self.temp_storage = Path(self._tmp_dir.name) / "files_storage"
+        self.temp_storage.mkdir(parents=True, exist_ok=True)
+        self._patchers = [
+            patch.object(services, "STORAGE", self.temp_storage),
+            patch.object(pagos, "STORAGE", self.temp_storage),
+            patch.object(app_views, "STORAGE", self.temp_storage),
+        ]
+        for p in self._patchers:
+            p.start()
+
+        self.client = Client()
+        self.User = get_user_model()
+        self.email = "admin.umsa@example.com"
+        self.password = "ClaveSegura#2026"
+        self.user = self.User.objects.create_user(
+            username=self.email,
+            email=self.email,
+            password=self.password,
+            is_staff=True,
+        )
+
+    def tearDown(self):
+        for p in reversed(self._patchers):
+            p.stop()
+        self._tmp_dir.cleanup()
+        super().tearDown()
+
+    def test_vistas_privadas_redirigen_sin_autenticacion(self):
+        for route in ("/", "/panel/"):
+            resp = self.client.get(route)
+            self.assertEqual(resp.status_code, 302)
+            self.assertIn("/login/", resp["Location"])
+
+    def test_login_exitoso_con_create_user_y_logout(self):
+        # Password almacenado como hash, nunca en texto plano
+        self.assertNotEqual(self.user.password, self.password)
+        self.assertTrue(self.user.check_password(self.password))
+
+        # Credenciales inválidas no autentican
+        resp_fail = self.client.post("/login/", {"email": self.email, "password": "incorrecta"})
+        self.assertEqual(resp_fail.status_code, 200)
+        self.assertContains(resp_fail, "Credenciales no válidas")
+
+        # Credenciales válidas autentican y habilitan rutas protegidas
+        resp_ok = self.client.post("/login/", {"email": self.email, "password": self.password})
+        self.assertEqual(resp_ok.status_code, 302)
+        self.assertEqual(resp_ok["Location"], "/")
+
+        self.assertEqual(self.client.get("/").status_code, 200)
+        self.assertEqual(self.client.get("/panel/").status_code, 200)
+
+        # Logout invalida el acceso nuevamente
+        resp_out = self.client.get("/logout/")
+        self.assertEqual(resp_out.status_code, 302)
+        self.assertIn("/login/", resp_out["Location"])
+        self.assertEqual(self.client.get("/panel/").status_code, 302)
+
+    def test_usuario_inactivo_y_sesion_legacy_no_acceden(self):
+        # Sesión legacy sin request.user autenticado no debe pasar AuthRequiredMiddleware
+        session = self.client.session
+        session["authenticated_user"] = self.email
+        session.save()
+        self.assertEqual(self.client.get("/panel/").status_code, 302)
+
+        # Usuario inactivo rechazado en login
+        self.user.is_active = False
+        self.user.save(update_fields=["is_active"])
+        resp_inactive = self.client.post("/login/", {"email": self.email, "password": self.password})
+        self.assertEqual(resp_inactive.status_code, 200)
+        self.assertEqual(self.client.get("/").status_code, 302)
+
+    def test_seed_users_management_command_crea_usuario_hasheado_e_idempotente(self):
+        out = StringIO()
+        call_command(
+            "seed_users",
+            email="nuevo.staff@example.com",
+            password="OtraClave#2026",
+            staff=True,
+            stdout=out,
+        )
+        created = self.User.objects.get(username="nuevo.staff@example.com")
+        self.assertTrue(created.is_staff)
+        self.assertTrue(created.check_password("OtraClave#2026"))
+        self.assertNotEqual(created.password, "OtraClave#2026")
+
+        # Segunda ejecución es idempotente
+        out2 = StringIO()
+        call_command(
+            "seed_users",
+            email="nuevo.staff@example.com",
+            password="OtraClave#2026",
+            stdout=out2,
+        )
+        self.assertIn("Usuario ya existente", out2.getvalue())

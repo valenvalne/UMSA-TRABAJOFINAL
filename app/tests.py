@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from django.conf import settings
+from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client, TestCase, override_settings
 from django.urls import URLPattern
@@ -72,11 +73,17 @@ class UMSAAppBaseTestCase(TestCase):
         super().tearDown()
 
     def authenticate_client(self, client=None):
-        """Authenticate a test client session as an authorized panel user."""
+        """Authenticate a test client using a real Django User created via create_user()."""
         target = client or self.client
-        session = target.session
-        session["authenticated_user"] = "valentinagalo12@gmail.com"
-        session.save()
+        User = get_user_model()
+        user, _ = User.objects.get_or_create(
+            username="test_admin@umsa.local",
+            defaults={"email": "test_admin@umsa.local", "is_staff": True},
+        )
+        if not user.has_usable_password():
+            user.set_password("test_pass_segura_123")
+            user.save(update_fields=["password"])
+        target.force_login(user)
         return target
 
     def post_chat(self, message, client=None, module=""):
