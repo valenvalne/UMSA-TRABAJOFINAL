@@ -310,7 +310,7 @@ document.addEventListener("DOMContentLoaded", () => {
   }
   // 8. ENVÍO DEL FORMULARIO DE CONSULTA POR DNI
   if (consultaForm) {
-    consultaForm.addEventListener("submit", (e) => {
+    consultaForm.addEventListener("submit", async (e) => {
       e.preventDefault();
       limpiarMensaje(consultaError);
       consultaResultado.innerHTML = "";
@@ -332,24 +332,41 @@ document.addEventListener("DOMContentLoaded", () => {
       searchBtn.disabled = true;
       searchBtn.textContent = "BUSCANDO…";
 
-      setTimeout(() => {
+      try {
+        const resp = await fetch(`/api/turnos/consultar/?dni=${encodeURIComponent(dni)}`);
+        const data = await resp.json().catch(() => ({}));
+        if (resp.ok && data.ok && data.found && data.turno) {
+          const t = data.turno;
+          mostrarResultadoConsulta({
+            idTurno: t.id_turno,
+            nombre: t.nombre,
+            dni: t.dni,
+            telefono: t.telefono,
+            especialidad: t.especialidad,
+            profesional: t.profesional,
+            fecha: t.fecha,
+            hora: t.hora,
+            estado: t.estado || "Pendiente",
+            canManage: true
+          });
+        } else {
+          const turnoLocal = buscarTurnoLocalPorDni(dni);
+          if (turnoLocal) {
+            mostrarResultadoConsulta(turnoLocal);
+          } else {
+            consultaResultado.innerHTML = `
+              <div class="empty-result" role="status">
+                No se encontraron turnos para este DNI.
+              </div>
+            `;
+          }
+        }
+      } catch (err) {
+        mostrarMensaje(consultaError, "No pudimos consultar el turno. Intentá nuevamente.");
+      } finally {
         searchBtn.disabled = false;
         searchBtn.textContent = textoOriginal;
-
-        const turnoEncontrado = buscarTurnoLocalPorDni(dni) || {
-          idTurno: `UMSA-${Math.floor(100000 + Math.random() * 900000)}`,
-          nombre: "Paciente Ejemplo",
-          dni: dni,
-          telefono: "2325 400000",
-          especialidad: "Clínica Médica",
-          profesional: "Dr. Lecouna",
-          fecha: new Date().toISOString().split("T")[0],
-          hora: "10:00",
-          estado: "Solicitud recibida"
-        };
-
-        mostrarResultadoConsulta(turnoEncontrado);
-      }, 350);
+      }
     });
   }
 
@@ -612,10 +629,46 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   function mostrarResultadoConsulta(appt) {
+    const canManage = appt.canManage && appt.idTurno && appt.estado !== "Cancelado";
+    const todayStr = new Date().toISOString().split("T")[0];
+    const actionsHtml = canManage ? `
+      <div style="margin-top: 1rem; display: flex; gap: 0.75rem; flex-wrap: wrap;">
+        <button type="button" class="text-button" id="btn-toggle-reprogramar">📅 Reprogramar turno</button>
+        <button type="button" class="text-button" id="btn-cancelar-turno" style="color: #b91c1c;">❌ Cancelar turno</button>
+      </div>
+      <div id="reprogramar-box" hidden style="margin-top: 1rem; padding-top: 1rem; border-top: 1px solid #e5e7eb;">
+        <div class="form-grid">
+          <label class="field">
+            <span>Nueva fecha</span>
+            <input type="date" id="reprogramar-fecha" min="${todayStr}" value="${escapeHtml(appt.fecha || "")}" />
+          </label>
+          <label class="field">
+            <span>Nuevo horario</span>
+            <select id="reprogramar-hora">
+              <option value="08:00">08:00</option>
+              <option value="09:00">09:00</option>
+              <option value="10:00">10:00</option>
+              <option value="11:00">11:00</option>
+              <option value="14:00">14:00</option>
+              <option value="15:00">15:00</option>
+              <option value="16:00">16:00</option>
+              <option value="17:00">17:00</option>
+              <option value="18:00">18:00</option>
+              <option value="19:00">19:00</option>
+            </select>
+          </label>
+        </div>
+        <button type="button" class="submit-button" id="btn-confirmar-reprogramar" style="margin-top: 0.75rem;">
+          GUARDAR REPROGRAMACIÓN
+        </button>
+      </div>
+      <div id="consulta-accion-msg" class="form-message" role="status" hidden style="margin-top: 0.75rem;"></div>
+    ` : "";
+
     consultaResultado.innerHTML = `
       <div class="result-card" role="region" aria-label="Turno encontrado">
         <div class="result-header">
-          <h3>Turno encontrado</h3>
+          <h3>Turno encontrado (${escapeHtml(appt.idTurno || "-")})</h3>
           <span class="badge-status">${escapeHtml(appt.estado || "Solicitud recibida")}</span>
         </div>
         <dl class="appointment-detail">
@@ -627,8 +680,95 @@ document.addEventListener("DOMContentLoaded", () => {
           <div><dt>Horario</dt><dd>${escapeHtml(appt.hora || appt.horario)} hs.</dd></div>
           <div><dt>Estado</dt><dd>${escapeHtml(appt.estado || "Solicitud recibida")}</dd></div>
         </dl>
+        ${actionsHtml}
       </div>
     `;
+
+    if (canManage) {
+      const horaSelect = document.getElementById("reprogramar-hora");
+      if (horaSelect && appt.hora) horaSelect.value = appt.hora;
+
+      const btnToggleRep = document.getElementById("btn-toggle-reprogramar");
+      const repBox = document.getElementById("reprogramar-box");
+      const btnConfirmRep = document.getElementById("btn-confirmar-reprogramar");
+      const btnCancelar = document.getElementById("btn-cancelar-turno");
+      const accionMsg = document.getElementById("consulta-accion-msg");
+
+      if (btnToggleRep && repBox) {
+        btnToggleRep.addEventListener("click", () => {
+          repBox.hidden = !repBox.hidden;
+        });
+      }
+
+      if (btnCancelar) {
+        btnCancelar.addEventListener("click", async () => {
+          const resp = await fetch("/api/turnos/cancelar/", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ id_turno: appt.idTurno, dni: appt.dni })
+          });
+          const data = await resp.json().catch(() => ({}));
+          if (resp.ok && data.ok && data.turno) {
+            mostrarResultadoConsulta({
+              idTurno: data.turno.id_turno,
+              nombre: data.turno.nombre,
+              dni: data.turno.dni,
+              telefono: data.turno.telefono,
+              especialidad: data.turno.especialidad,
+              profesional: data.turno.profesional,
+              fecha: data.turno.fecha,
+              hora: data.turno.hora,
+              estado: data.turno.estado,
+              canManage: false
+            });
+          } else if (accionMsg) {
+            accionMsg.textContent = data.error || "No se pudo cancelar el turno.";
+            accionMsg.hidden = false;
+          }
+        });
+      }
+
+      if (btnConfirmRep) {
+        btnConfirmRep.addEventListener("click", async () => {
+          const nuevaFecha = document.getElementById("reprogramar-fecha")?.value || "";
+          const nuevaHora = document.getElementById("reprogramar-hora")?.value || "";
+          const resp = await fetch("/api/turnos/reprogramar/", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              id_turno: appt.idTurno,
+              dni: appt.dni,
+              fecha: nuevaFecha,
+              hora: nuevaHora
+            })
+          });
+          const data = await resp.json().catch(() => ({}));
+          if (resp.ok && data.ok && data.turno) {
+            mostrarResultadoConsulta({
+              idTurno: data.turno.id_turno,
+              nombre: data.turno.nombre,
+              dni: data.turno.dni,
+              telefono: data.turno.telefono,
+              especialidad: data.turno.especialidad,
+              profesional: data.turno.profesional,
+              fecha: data.turno.fecha,
+              hora: data.turno.hora,
+              estado: data.turno.estado,
+              canManage: true
+            });
+            const msgEl = document.getElementById("consulta-accion-msg");
+            if (msgEl) {
+              msgEl.textContent = data.aviso_feriado ? `✅ ${data.message} ⚠️ ${data.aviso_feriado}` : `✅ ${data.message}`;
+              msgEl.hidden = false;
+            }
+          } else if (accionMsg) {
+            accionMsg.textContent = data.error || "No se pudo reprogramar el turno.";
+            accionMsg.hidden = false;
+          }
+        });
+      }
+    }
+
     consultaResultado.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }
 

@@ -2115,6 +2115,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const pagoImporteInput = document.getElementById("pagoImporteInput");
   const pagoEstadoSelect = document.getElementById("pagoEstadoSelect");
   const pagoOperacionInput = document.getElementById("pagoOperacionInput");
+  const pagoEmailInput = document.getElementById("pagoEmailInput");
   const pagoObservacionesInput = document.getElementById("pagoObservacionesInput");
   const pagoExcedenteWrap = document.getElementById("pagoExcedenteWrap");
   const pagoPermitirExcedente = document.getElementById("pagoPermitirExcedente");
@@ -2795,6 +2796,7 @@ document.addEventListener("DOMContentLoaded", () => {
         importe: imp,
         estado: pagoEstadoSelect ? pagoEstadoSelect.value : "pagado",
         numero_operacion: pagoOperacionInput ? pagoOperacionInput.value.trim() : "",
+        email: pagoEmailInput ? pagoEmailInput.value.trim() : "",
         observaciones: pagoObservacionesInput ? pagoObservacionesInput.value.trim() : "",
         permitir_excedente: pagoPermitirExcedente ? pagoPermitirExcedente.checked : false,
       };
@@ -2818,7 +2820,11 @@ document.addEventListener("DOMContentLoaded", () => {
           await refreshPagosSection();
           loadHistorialPresupuestos();
           refreshDashboardMetrics();
-          alert(`✅ Pago registrado con éxito para el presupuesto ${num}. Saldo pendiente: $ ${formatMoney(data.presupuesto_summary?.saldo_pendiente)}`);
+          const emailInfo = data.pago?.email_notificacion;
+          const pdfMsg = emailInfo?.sent
+            ? `\n📄 Presupuesto PDF enviado automáticamente a ${emailInfo.email}.`
+            : "";
+          alert(`✅ Pago registrado con éxito para el presupuesto ${num}. Saldo pendiente: $ ${formatMoney(data.presupuesto_summary?.saldo_pendiente)}${pdfMsg}`);
         } else {
           alert("Error al registrar pago: " + (data.error || ""));
         }

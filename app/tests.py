@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.core import mail
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client, TestCase, override_settings
 from django.urls import URLPattern
@@ -679,6 +680,45 @@ class PagosModuleTests(UMSAAppBaseTestCase):
         self.assertIn(res_wh1["status"], ["success", "pending_credentials", "already_processed"])
         res_wh2 = pagos.process_mercadopago_webhook(payload=payload, headers={"x-signature": "test"})
         self.assertIn(res_wh2["status"], ["already_processed", "pending_credentials"])
+
+    @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+    def test_confirmar_pago_envia_presupuesto_pdf_automaticamente_por_email(self):
+        p_test = presupuestos.generate_presupuesto_pdf(
+            cliente="Dra. Notificaciones",
+            productos=[{"descripcion": "Guantes látex descartables", "cantidad": 2, "precio_unitario": 2500}],
+        )
+        mail.outbox.clear()
+
+        resp = self.client.post(
+            "/api/pagos/registrar/",
+            data=json.dumps({
+                "presupuesto_numero": p_test["numero"],
+                "cliente": "Dra. Notificaciones",
+                "importe": float(p_test["total"]),
+                "medio_pago": "efectivo",
+                "estado": "pagado",
+                "email": "dra.notificaciones@umsa.local",
+                "numero_operacion": "OP-EMAIL-PDF-001",
+            }),
+            content_type="application/json",
+        )
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertTrue(data["ok"])
+        notif = data["pago"]["email_notificacion"]
+        self.assertTrue(notif["sent"])
+        self.assertEqual(notif["email"], "dra.notificaciones@umsa.local")
+        self.assertEqual(notif["pdf_attached"], p_test["filename"])
+
+        self.assertEqual(len(mail.outbox), 1)
+        sent_msg = mail.outbox[0]
+        self.assertIn("dra.notificaciones@umsa.local", sent_msg.to)
+        self.assertIn(p_test["numero"], sent_msg.subject)
+        self.assertEqual(len(sent_msg.attachments), 1)
+        att_name, att_bytes, att_mime = sent_msg.attachments[0]
+        self.assertEqual(att_name, p_test["filename"])
+        self.assertEqual(att_mime, "application/pdf")
+        self.assertTrue(att_bytes.startswith(b"%PDF"))
 
 
 class WhatsAppWebhookTests(UMSAAppBaseTestCase):

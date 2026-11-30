@@ -4,6 +4,8 @@ import logging
 from decimal import Decimal
 from datetime import datetime, date
 from pathlib import Path
+from django.conf import settings
+from django.core.mail import EmailMessage
 from django.utils import timezone
 from django.db import transaction
 
@@ -278,6 +280,81 @@ def update_presupuesto_historial_payment_status(presupuesto_numero: str):
         logger.warning(f"Error actualizando estado de pago en historial de presupuestos: {e}")
 
 
+def enviar_presupuesto_pdf_por_pago(pago: RegistroPago, pres: dict, recipient_email: str = "") -> dict:
+    """
+    Envía automáticamente por email el PDF oficial del presupuesto cuando se confirma
+    un pago ('pagado' o 'parcial'). Si el PDF físico aún no existe, lo genera antes de adjuntarlo.
+    """
+    target_email = (
+        str(recipient_email or "").strip()
+        or str(pres.get("email") or "").strip()
+        or os.environ.get("UMSA_PAGOS_NOTIFICACION_EMAIL", "administracion@umsa.local").strip()
+    )
+    if not target_email:
+        return {"sent": False, "email": None, "pdf_attached": None, "reason": "sin_destinatario"}
+
+    presupuesto_num = pago.presupuesto_numero
+    pdf_path = STORAGE / "presupuestos" / f"{presupuesto_num}.pdf"
+    if not pdf_path.exists() and pres.get("rel_path"):
+        alt_path = STORAGE / str(pres["rel_path"])
+        if alt_path.exists():
+            pdf_path = alt_path
+
+    if not pdf_path.exists():
+        try:
+            from .presupuestos import generate_presupuesto_pdf
+            generated = generate_presupuesto_pdf(
+                cliente=pres.get("cliente") or pago.cliente,
+                productos=pres.get("items") or [{"descripcion": "Insumos médicos", "cantidad": 1, "precio_unitario": float(pres.get("total") or pago.importe)}],
+                institucion=pres.get("institucion") or pago.institucion,
+                numero=presupuesto_num,
+                output_dir=STORAGE / "presupuestos",
+            )
+            pdf_path = Path(generated["abs_path"])
+        except Exception as gen_exc:
+            logger.warning(f"No se pudo regenerar PDF {presupuesto_num} para adjuntar: {gen_exc}")
+
+    try:
+        summary = get_presupuesto_pagos_summary(presupuesto_num)
+        subject = f"UMSA Centro Médico · Comprobante y Presupuesto {presupuesto_num} ({pago.get_estado_display()})"
+        body = (
+            f"Estimado/a {pago.cliente},\n\n"
+            f"Confirmamos el registro de su pago correspondiente al presupuesto {presupuesto_num}.\n\n"
+            f"• Medio de pago: {pago.medio_pago_nombre}\n"
+            f"• Importe abonado: ${float(pago.importe):,.2f}\n"
+            f"• Estado del pago: {pago.get_estado_display()}\n"
+            f"• Total pagado acumulado: ${summary['total_pagado']:,.2f}\n"
+            f"• Saldo pendiente: ${summary['saldo_pendiente']:,.2f}\n\n"
+            "Se adjunta el presupuesto oficial en formato PDF.\n"
+            "UMSA Centro Médico"
+        )
+        msg = EmailMessage(
+            subject=subject,
+            body=body,
+            from_email=getattr(settings, "DEFAULT_FROM_EMAIL", "no-reply@umsa.local"),
+            to=[target_email],
+        )
+        pdf_name = None
+        if pdf_path.exists():
+            msg.attach(pdf_path.name, pdf_path.read_bytes(), "application/pdf")
+            pdf_name = pdf_path.name
+
+        msg.send(fail_silently=False)
+        return {
+            "sent": True,
+            "email": target_email,
+            "pdf_attached": pdf_name,
+        }
+    except Exception as exc:
+        logger.warning(f"Error enviando PDF {presupuesto_num} por email a {target_email}: {exc}")
+        return {
+            "sent": False,
+            "email": target_email,
+            "pdf_attached": None,
+            "error": str(exc),
+        }
+
+
 def registrar_pago(data: dict) -> dict:
     """
     Registra un pago manualmente asociado a un presupuesto existente.
@@ -407,7 +484,25 @@ def registrar_pago(data: dict) -> dict:
     except Exception as e:
         logger.warning(f"Error registrando en memoria de pagos: {e}")
 
-    return pago.to_dict()
+    email_notificacion = {"sent": False, "reason": "estado_no_confirmado"}
+    if pago.estado in [RegistroPago.ESTADO_PAGADO, RegistroPago.ESTADO_PARCIAL]:
+        email_notificacion = enviar_presupuesto_pdf_por_pago(
+            pago,
+            pres,
+            recipient_email=str(data.get("email", "")).strip(),
+        )
+        if email_notificacion.get("sent"):
+            try:
+                append_memory(
+                    f"Envío automático PDF {presupuesto_num} a {email_notificacion['email']} ({email_notificacion.get('pdf_attached') or 'sin adjunto'}).",
+                    "pagos",
+                )
+            except Exception:
+                pass
+
+    res_dict = pago.to_dict()
+    res_dict["email_notificacion"] = email_notificacion
+    return res_dict
 
 
 def cancelar_pago(pago_id: int, motivo: str) -> dict:

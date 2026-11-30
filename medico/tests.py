@@ -1,3 +1,4 @@
+from datetime import date, time
 from io import BytesIO, StringIO
 from pathlib import Path
 import tempfile
@@ -300,3 +301,77 @@ class OrdenMedicaUploadAndGPSTests(TestCase):
         self.assertIn('id="btn-obtener-gps"', html)
         self.assertIn('name="latitud"', html)
         self.assertIn('name="longitud"', html)
+
+
+class TurnosCancelacionReprogramacionTests(TestCase):
+    """Pruebas para consultar, reprogramar y cancelar turnos reales desde /sitio/ y /."""
+
+    def setUp(self):
+        self.client = Client()
+        self.turno = Turno.objects.create(
+            id_turno="UMSA-SITIO01",
+            nombre="Martín Pereyra",
+            dni="34567890",
+            telefono="2325 466666",
+            especialidad="Odontología",
+            profesional="Dr. Ortega",
+            fecha=date(2026, 7, 10),
+            hora=time(14, 0),
+        )
+
+    def test_consultar_turnos_por_dni_valido_e_invalido(self):
+        resp_bad = self.client.get("/api/turnos/consultar/?dni=123")
+        self.assertEqual(resp_bad.status_code, 400)
+
+        resp_ok = self.client.get("/api/turnos/consultar/?dni=34567890")
+        self.assertEqual(resp_ok.status_code, 200)
+        data = resp_ok.json()
+        self.assertTrue(data["ok"])
+        self.assertTrue(data["found"])
+        self.assertEqual(data["turno"]["id_turno"], "UMSA-SITIO01")
+        self.assertEqual(data["turno"]["fecha"], "2026-07-10")
+        self.assertEqual(data["turno"]["hora"], "14:00")
+
+    @patch("medico.views.requests.get")
+    def test_reprogramar_turno_y_validar_feriado_y_cancelar(self, mock_get):
+        mock_resp = MagicMock(status_code=200, ok=True)
+        mock_resp.json.return_value = [
+            {"fecha": "2026-05-25", "tipo": "inamovible", "nombre": "Día de la Revolución de Mayo"}
+        ]
+        mock_resp.raise_for_status.return_value = None
+        mock_get.return_value = mock_resp
+
+        # Reprogramar a fecha feriado avisa pero actualiza turno
+        resp_rep = self.client.post(
+            "/api/turnos/reprogramar/",
+            data='{"id_turno": "UMSA-SITIO01", "dni": "34567890", "fecha": "2026-05-25", "hora": "16:00"}',
+            content_type="application/json",
+        )
+        self.assertEqual(resp_rep.status_code, 200)
+        rep_data = resp_rep.json()
+        self.assertTrue(rep_data["ok"])
+        self.assertTrue(rep_data["es_feriado"])
+        self.assertIn("feriado nacional", rep_data["aviso_feriado"].lower())
+
+        self.turno.refresh_from_db()
+        self.assertEqual(self.turno.fecha, date(2026, 5, 25))
+        self.assertEqual(self.turno.hora, time(16, 0))
+
+        # Cancelar turno
+        resp_cancel = self.client.post(
+            "/api/turnos/cancelar/",
+            data='{"id_turno": "UMSA-SITIO01", "dni": "34567890"}',
+            content_type="application/json",
+        )
+        self.assertEqual(resp_cancel.status_code, 200)
+        self.assertEqual(resp_cancel.json()["turno"]["estado"], "Cancelado")
+        self.turno.refresh_from_db()
+        self.assertEqual(self.turno.estado, "Cancelado")
+
+        # No permite reprogramar un turno cancelado
+        resp_rep_canceled = self.client.post(
+            "/api/turnos/reprogramar/",
+            data='{"id_turno": "UMSA-SITIO01", "fecha": "2026-07-20", "hora": "09:00"}',
+            content_type="application/json",
+        )
+        self.assertEqual(resp_rep_canceled.status_code, 400)

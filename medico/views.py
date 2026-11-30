@@ -1,3 +1,4 @@
+import json
 import os
 import uuid
 import logging
@@ -10,6 +11,8 @@ from django.shortcuts import render, redirect
 from django.contrib.auth import authenticate, get_user_model, login, logout
 from django.http import JsonResponse
 from django.utils.http import url_has_allowed_host_and_scheme
+from django.views.decorators.csrf import csrf_exempt
+from django.views.decorators.http import require_GET, require_POST
 from .models import Turno
 
 logger = logging.getLogger(__name__)
@@ -120,6 +123,45 @@ def consultar_feriado_nacional(fecha_obj):
         }
 
 
+def _build_feriado_notice(fecha_obj, feriado_info):
+    if not feriado_info or not feriado_info.get('es_feriado'):
+        return None
+    tipo_txt = f" ({feriado_info['tipo']})" if feriado_info.get('tipo') else ""
+    return (
+        f"Aviso: el {fecha_obj.strftime('%d/%m/%Y')} es feriado nacional "
+        f"({feriado_info['nombre']}{tipo_txt}). La secretaría confirmará la atención disponible."
+    )
+
+
+def _serialize_turno(turno):
+    return {
+        'id_turno': turno.id_turno,
+        'nombre': turno.nombre,
+        'dni': turno.dni,
+        'telefono': turno.telefono,
+        'especialidad': turno.especialidad,
+        'profesional': turno.profesional,
+        'fecha': turno.fecha.isoformat(),
+        'fecha_display': turno.fecha.strftime('%d/%m/%Y'),
+        'hora': turno.hora.strftime('%H:%M'),
+        'estado': turno.estado,
+        'registro': turno.registro.strftime('%d/%m/%Y %H:%M') if turno.registro else '',
+        'orden_medica_url': turno.orden_medica.url if turno.orden_medica else None,
+        'latitud': float(turno.latitud) if turno.latitud is not None else None,
+        'longitud': float(turno.longitud) if turno.longitud is not None else None,
+    }
+
+
+def _parse_request_data(request):
+    if request.content_type and 'application/json' in request.content_type.lower():
+        try:
+            data = json.loads(request.body or '{}')
+            return data if isinstance(data, dict) else {}
+        except ValueError:
+            return {}
+    return request.POST
+
+
 def crear_turno(request):
     """
     Creación y confirmación de turno.
@@ -194,13 +236,7 @@ def crear_turno(request):
                 }, status=400)
 
         feriado_info = consultar_feriado_nacional(fecha_obj)
-        aviso_feriado = None
-        if feriado_info['es_feriado']:
-            tipo_txt = f" ({feriado_info['tipo']})" if feriado_info.get('tipo') else ""
-            aviso_feriado = (
-                f"Aviso: el {fecha_obj.strftime('%d/%m/%Y')} es feriado nacional "
-                f"({feriado_info['nombre']}{tipo_txt}). La secretaría confirmará la atención disponible."
-            )
+        aviso_feriado = _build_feriado_notice(fecha_obj, feriado_info)
 
         id_generado = f"UMSA-{uuid.uuid4().hex[:8].upper()}"
         sheets_synced = False
@@ -275,3 +311,98 @@ def crear_turno(request):
         'ok': False,
         'error': 'Método no permitido.'
     }, status=405)
+
+
+@require_GET
+def consultar_turnos_api(request):
+    """Consulta turnos reales en la base de datos de Django por DNI."""
+    dni = ''.join(ch for ch in request.GET.get('dni', '') if ch.isdigit())
+    if len(dni) < 7 or len(dni) > 8:
+        return JsonResponse({
+            'ok': False,
+            'error': 'Ingresá un DNI válido de 7 u 8 números.'
+        }, status=400)
+
+    turnos = list(Turno.objects.filter(dni=dni).order_by('-fecha', '-hora', '-registro')[:10])
+    serialized = [_serialize_turno(t) for t in turnos]
+    return JsonResponse({
+        'ok': True,
+        'found': len(serialized) > 0,
+        'turnos': serialized,
+        'turno': serialized[0] if serialized else None,
+    })
+
+
+@csrf_exempt
+@require_POST
+def cancelar_turno_api(request):
+    """Cancela un turno existente por id_turno (con validación opcional de DNI)."""
+    data = _parse_request_data(request)
+    id_turno = str(data.get('id_turno', '')).strip()
+    dni = ''.join(ch for ch in str(data.get('dni', '')) if ch.isdigit())
+    if not id_turno:
+        return JsonResponse({'ok': False, 'error': 'Debe indicar el ID del turno.'}, status=400)
+
+    turno = Turno.objects.filter(id_turno__iexact=id_turno).first()
+    if not turno or (dni and turno.dni != dni):
+        return JsonResponse({'ok': False, 'error': 'Turno no encontrado.'}, status=404)
+
+    if turno.estado == 'Cancelado':
+        return JsonResponse({'ok': False, 'error': 'El turno ya se encontraba cancelado.'}, status=400)
+
+    turno.estado = 'Cancelado'
+    turno.save(update_fields=['estado'])
+    return JsonResponse({
+        'ok': True,
+        'message': f'Turno {turno.id_turno} cancelado correctamente.',
+        'turno': _serialize_turno(turno),
+    })
+
+
+@csrf_exempt
+@require_POST
+def reprogramar_turno_api(request):
+    """Reprograma la fecha y hora de un turno existente validando feriados nacionales."""
+    data = _parse_request_data(request)
+    id_turno = str(data.get('id_turno', '')).strip()
+    fecha_str = str(data.get('fecha', '')).strip()
+    hora_str = str(data.get('hora', '')).strip()
+    dni = ''.join(ch for ch in str(data.get('dni', '')) if ch.isdigit())
+
+    if not all([id_turno, fecha_str, hora_str]):
+        return JsonResponse({
+            'ok': False,
+            'error': 'Debe indicar ID de turno, nueva fecha y nuevo horario.'
+        }, status=400)
+
+    try:
+        fecha_obj = datetime.strptime(fecha_str, '%Y-%m-%d').date()
+        hora_obj = datetime.strptime(hora_str, '%H:%M').time()
+    except ValueError:
+        return JsonResponse({'ok': False, 'error': 'Formato de fecha u hora no válido.'}, status=400)
+
+    turno = Turno.objects.filter(id_turno__iexact=id_turno).first()
+    if not turno or (dni and turno.dni != dni):
+        return JsonResponse({'ok': False, 'error': 'Turno no encontrado.'}, status=404)
+
+    if turno.estado == 'Cancelado':
+        return JsonResponse({
+            'ok': False,
+            'error': 'No es posible reprogramar un turno cancelado.'
+        }, status=400)
+
+    feriado_info = consultar_feriado_nacional(fecha_obj)
+    aviso_feriado = _build_feriado_notice(fecha_obj, feriado_info)
+
+    turno.fecha = fecha_obj
+    turno.hora = hora_obj
+    turno.estado = 'Pendiente'
+    turno.save(update_fields=['fecha', 'hora', 'estado'])
+
+    return JsonResponse({
+        'ok': True,
+        'message': f'Turno {turno.id_turno} reprogramado para el {fecha_obj.strftime("%d/%m/%Y")} a las {hora_obj.strftime("%H:%M")} hs.',
+        'turno': _serialize_turno(turno),
+        'es_feriado': feriado_info['es_feriado'],
+        'aviso_feriado': aviso_feriado,
+    })
