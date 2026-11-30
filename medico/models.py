@@ -47,6 +47,26 @@ class Turno(models.Model):
         default="Pendiente",
         verbose_name="Estado"
     )
+    orden_medica = models.ImageField(
+        upload_to="ordenes/",
+        blank=True,
+        null=True,
+        verbose_name="Orden Médica"
+    )
+    latitud = models.DecimalField(
+        max_digits=9,
+        decimal_places=6,
+        blank=True,
+        null=True,
+        verbose_name="Latitud"
+    )
+    longitud = models.DecimalField(
+        max_digits=9,
+        decimal_places=6,
+        blank=True,
+        null=True,
+        verbose_name="Longitud"
+    )
 
     class Meta:
         verbose_name = "Turno"

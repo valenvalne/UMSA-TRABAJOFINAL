@@ -31,6 +31,10 @@ document.addEventListener("DOMContentLoaded", () => {
   const especialidadSelect = document.getElementById("especialidad");
   const profesionalInput = document.getElementById("profesional");
   const fechaInput = document.getElementById("fecha");
+  const btnObtenerGps = document.getElementById("btn-obtener-gps");
+  const gpsStatusText = document.getElementById("gps-status-text");
+  const turnoLatitudInput = document.getElementById("turno-latitud");
+  const turnoLongitudInput = document.getElementById("turno-longitud");
 
   const consultaForm = document.getElementById("consulta-form");
   const consultaError = document.getElementById("consulta-error");
@@ -112,6 +116,9 @@ document.addEventListener("DOMContentLoaded", () => {
       if (profesionalInput) {
         profesionalInput.value = "";
       }
+      if (turnoLatitudInput) turnoLatitudInput.value = "";
+      if (turnoLongitudInput) turnoLongitudInput.value = "";
+      if (gpsStatusText) gpsStatusText.textContent = "Sin ubicación adjunta";
       limpiarTodosLosErrores();
       abrirPanel("turno-panel");
     });
@@ -269,7 +276,10 @@ document.addEventListener("DOMContentLoaded", () => {
           hora,
           estado: "Solicitud recibida",
           esFeriado: Boolean(data.es_feriado),
-          avisoFeriado: data.aviso_feriado || null
+          avisoFeriado: data.aviso_feriado || null,
+          ordenMedicaUrl: data.orden_medica_url || null,
+          latitud: data.latitud ?? null,
+          longitud: data.longitud ?? null
         };
 
         guardarTurnoLocal(apptConfirmado);
@@ -281,6 +291,9 @@ document.addEventListener("DOMContentLoaded", () => {
         if (profesionalInput) {
           profesionalInput.value = "";
         }
+        if (turnoLatitudInput) turnoLatitudInput.value = "";
+        if (turnoLongitudInput) turnoLongitudInput.value = "";
+        if (gpsStatusText) gpsStatusText.textContent = "Sin ubicación adjunta";
 
       } catch (error) {
         console.error("Error al guardar el turno:", error);
@@ -541,6 +554,29 @@ document.addEventListener("DOMContentLoaded", () => {
   // RENDERIZADO VISUAL DE CONFIRMACIÓN Y RESULTADOS
   // ===================================================================
 
+  if (btnObtenerGps) {
+    btnObtenerGps.addEventListener("click", () => {
+      if (!navigator.geolocation) {
+        if (gpsStatusText) gpsStatusText.textContent = "Tu navegador no soporta geolocalización.";
+        return;
+      }
+      if (gpsStatusText) gpsStatusText.textContent = "Obteniendo coordenadas...";
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          const lat = pos.coords.latitude.toFixed(6);
+          const lon = pos.coords.longitude.toFixed(6);
+          if (turnoLatitudInput) turnoLatitudInput.value = lat;
+          if (turnoLongitudInput) turnoLongitudInput.value = lon;
+          if (gpsStatusText) gpsStatusText.textContent = `📍 Capturada: ${lat}, ${lon}`;
+        },
+        () => {
+          if (gpsStatusText) gpsStatusText.textContent = "No se pudo obtener el GPS (permiso denegado o no disponible).";
+        },
+        { enableHighAccuracy: true, timeout: 8000 }
+      );
+    });
+  }
+
   function mostrarConfirmacion(appt) {
     if (confirmacionFeriadoAviso) {
       if (appt.avisoFeriado) {
@@ -552,6 +588,13 @@ document.addEventListener("DOMContentLoaded", () => {
       }
     }
 
+    const ordenHtml = appt.ordenMedicaUrl
+      ? `<div><dt>Orden médica</dt><dd><a href="${escapeHtml(appt.ordenMedicaUrl)}" target="_blank" rel="noopener">Ver imagen adjunta</a></dd></div>`
+      : "";
+    const gpsHtml = appt.latitud !== null && appt.longitud !== null
+      ? `<div><dt>Ubicación GPS</dt><dd>${escapeHtml(String(appt.latitud))}, ${escapeHtml(String(appt.longitud))}</dd></div>`
+      : "";
+
     confirmacionDetalle.innerHTML = `
       <div><dt>Paciente</dt><dd>${escapeHtml(appt.nombre)}</dd></div>
       <div><dt>DNI</dt><dd>${escapeHtml(appt.dni)}</dd></div>
@@ -560,6 +603,8 @@ document.addEventListener("DOMContentLoaded", () => {
       <div><dt>Fecha</dt><dd>${formatearFecha(appt.fecha)}</dd></div>
       <div><dt>Horario</dt><dd>${escapeHtml(appt.hora || appt.horario)} hs.</dd></div>
       <div><dt>Estado</dt><dd>${escapeHtml(appt.estado || "Solicitud recibida")}</dd></div>
+      ${ordenHtml}
+      ${gpsHtml}
     `;
     confirmacionPanel.hidden = false;
     confirmacionPanel.scrollIntoView({ behavior: "smooth", block: "start" });

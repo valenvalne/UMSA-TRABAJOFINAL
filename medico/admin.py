@@ -14,6 +14,9 @@ class TurnoAdmin(admin.ModelAdmin):
         'fecha',
         'hora',
         'estado',
+        'orden_medica',
+        'latitud',
+        'longitud',
         'registro',
     )
     search_fields = ('id_turno', 'nombre', 'dni', 'profesional')

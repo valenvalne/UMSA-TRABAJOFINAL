@@ -1,11 +1,13 @@
-from io import StringIO
+from io import BytesIO, StringIO
 from pathlib import Path
 import tempfile
 from unittest.mock import MagicMock, patch
+from PIL import Image
 import requests
 from django.contrib.auth import get_user_model
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
-from django.test import Client, TestCase
+from django.test import Client, TestCase, override_settings
 
 from app import pagos, services, views as app_views
 from .models import Turno
@@ -211,3 +213,90 @@ class AuthMiddlewareAndUserAuthTests(TestCase):
             stdout=out2,
         )
         self.assertIn("Usuario ya existente", out2.getvalue())
+
+
+class OrdenMedicaUploadAndGPSTests(TestCase):
+    """Pruebas de carga web de orden médica hacia MEDIA_ROOT y coordenadas GPS en Turno."""
+
+    def setUp(self):
+        self._tmp_dir = tempfile.TemporaryDirectory()
+        self.temp_media = Path(self._tmp_dir.name) / "media"
+        self.temp_media.mkdir(parents=True, exist_ok=True)
+        self._media_override = override_settings(MEDIA_ROOT=self.temp_media)
+        self._media_override.enable()
+
+        self.client = Client()
+        self.base_payload = {
+            "nombre": "Lucía Méndez",
+            "dni": "32456789",
+            "telefono": "2325 455555",
+            "especialidad": "Clínica Médica",
+            "profesional": "Dr. Lecouna",
+            "fecha": "2026-06-18",
+            "hora": "11:00",
+        }
+
+    def tearDown(self):
+        self._media_override.disable()
+        self._tmp_dir.cleanup()
+        super().tearDown()
+
+    def _make_test_png(self, filename="orden_test.png"):
+        buf = BytesIO()
+        Image.new("RGB", (12, 12), color=(200, 30, 45)).save(buf, format="PNG")
+        return SimpleUploadedFile(filename, buf.getvalue(), content_type="image/png")
+
+    @patch("medico.views.requests.post")
+    @patch("medico.views.requests.get")
+    def test_crear_turno_con_orden_medica_y_gps_guarda_en_media_root(self, mock_get, mock_post):
+        mock_get.return_value = MagicMock(status_code=200, ok=True, json=MagicMock(return_value=[]))
+        mock_get.return_value.raise_for_status.return_value = None
+        mock_post.return_value = MagicMock(status_code=200, ok=True, json=MagicMock(return_value={"ok": True, "idTurno": "UMSA-IMG001"}))
+
+        payload = dict(
+            self.base_payload,
+            latitud="-34.445123",
+            longitud="-59.443456",
+            orden_medica=self._make_test_png(),
+        )
+        resp = self.client.post("/crear-turno/", payload)
+        self.assertEqual(resp.status_code, 200)
+
+        data = resp.json()
+        self.assertTrue(data["ok"])
+        self.assertEqual(data["id_turno"], "UMSA-IMG001")
+        self.assertTrue(data["orden_medica_url"].startswith("/media/ordenes/"))
+        self.assertAlmostEqual(data["latitud"], -34.445123, places=6)
+        self.assertAlmostEqual(data["longitud"], -59.443456, places=6)
+
+        turno = Turno.objects.get(id_turno="UMSA-IMG001")
+        self.assertTrue(turno.orden_medica.name.startswith("ordenes/"))
+        self.assertTrue((self.temp_media / turno.orden_medica.name).exists())
+
+    def test_crear_turno_rechaza_archivo_no_imagen_y_gps_invalido(self):
+        bad_file = SimpleUploadedFile("virus.txt", b"not an image", content_type="text/plain")
+        resp_file = self.client.post("/crear-turno/", dict(self.base_payload, orden_medica=bad_file))
+        self.assertEqual(resp_file.status_code, 400)
+        self.assertFalse(resp_file.json()["ok"])
+
+        resp_gps_incomplete = self.client.post("/crear-turno/", dict(self.base_payload, latitud="-34.445"))
+        self.assertEqual(resp_gps_incomplete.status_code, 400)
+        self.assertFalse(resp_gps_incomplete.json()["ok"])
+
+        resp_gps_range = self.client.post("/crear-turno/", dict(self.base_payload, latitud="99.0", longitud="-59.0"))
+        self.assertEqual(resp_gps_range.status_code, 400)
+        self.assertFalse(resp_gps_range.json()["ok"])
+
+    def test_formulario_alta_turno_incluye_input_file_y_gps(self):
+        User = get_user_model()
+        user = User.objects.create_user(username="form@umsa.local", email="form@umsa.local", password="Clave#2026")
+        self.client.force_login(user)
+
+        resp = self.client.get("/")
+        self.assertEqual(resp.status_code, 200)
+        html = resp.content.decode("utf-8")
+        self.assertIn('enctype="multipart/form-data"', html)
+        self.assertIn('name="orden_medica"', html)
+        self.assertIn('id="btn-obtener-gps"', html)
+        self.assertIn('name="latitud"', html)
+        self.assertIn('name="longitud"', html)

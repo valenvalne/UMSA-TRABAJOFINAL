@@ -2,7 +2,9 @@ import os
 import uuid
 import logging
 import requests
+from decimal import Decimal, InvalidOperation
 from datetime import datetime
+from PIL import Image, UnidentifiedImageError
 from django.conf import settings
 from django.shortcuts import render, redirect
 from django.contrib.auth import authenticate, get_user_model, login, logout
@@ -148,6 +150,49 @@ def crear_turno(request):
                 'error': 'Formato de fecha u hora no válido.'
             }, status=400)
 
+        # Validación opcional de orden médica (imagen hacia MEDIA_ROOT/ordenes/)
+        orden_medica = request.FILES.get('orden_medica')
+        if orden_medica is not None:
+            if orden_medica.size > 5 * 1024 * 1024:
+                return JsonResponse({
+                    'ok': False,
+                    'error': 'La imagen de la orden médica no puede superar los 5 MB.'
+                }, status=400)
+            try:
+                with Image.open(orden_medica) as img:
+                    img.verify()
+                orden_medica.seek(0)
+            except (UnidentifiedImageError, OSError, ValueError):
+                return JsonResponse({
+                    'ok': False,
+                    'error': 'El archivo adjunto debe ser una imagen válida (JPG, PNG, WEBP, etc.).'
+                }, status=400)
+
+        # Validación opcional de coordenadas GPS (latitud / longitud)
+        lat_raw = request.POST.get('latitud', '').strip()
+        lon_raw = request.POST.get('longitud', '').strip()
+        latitud = None
+        longitud = None
+        if lat_raw or lon_raw:
+            if not (lat_raw and lon_raw):
+                return JsonResponse({
+                    'ok': False,
+                    'error': 'Debe proporcionar tanto la latitud como la longitud GPS.'
+                }, status=400)
+            try:
+                latitud = Decimal(lat_raw).quantize(Decimal('0.000001'))
+                longitud = Decimal(lon_raw).quantize(Decimal('0.000001'))
+            except InvalidOperation:
+                return JsonResponse({
+                    'ok': False,
+                    'error': 'Formato de coordenadas GPS no válido.'
+                }, status=400)
+            if not (Decimal('-90') <= latitud <= Decimal('90') and Decimal('-180') <= longitud <= Decimal('180')):
+                return JsonResponse({
+                    'ok': False,
+                    'error': 'Coordenadas GPS fuera de rango válido.'
+                }, status=400)
+
         feriado_info = consultar_feriado_nacional(fecha_obj)
         aviso_feriado = None
         if feriado_info['es_feriado']:
@@ -208,6 +253,9 @@ def crear_turno(request):
             profesional=profesional,
             fecha=fecha_obj,
             hora=hora_obj,
+            orden_medica=orden_medica,
+            latitud=latitud,
+            longitud=longitud,
         )
 
         return JsonResponse({
@@ -218,6 +266,9 @@ def crear_turno(request):
             'feriado_checked': feriado_info['checked'],
             'feriado': feriado_info if feriado_info['es_feriado'] else None,
             'aviso_feriado': aviso_feriado,
+            'orden_medica_url': turno.orden_medica.url if turno.orden_medica else None,
+            'latitud': float(turno.latitud) if turno.latitud is not None else None,
+            'longitud': float(turno.longitud) if turno.longitud is not None else None,
         })
 
     return JsonResponse({
