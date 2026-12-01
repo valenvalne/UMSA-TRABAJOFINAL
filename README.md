@@ -16,15 +16,21 @@ Sistema integral de **UMSA Centro Médico ("Apostá a la vida")** que integra en
 
 ---
 
-## 🔑 Acceso y Usuarios de Django
+## 🔑 Credenciales de Acceso y Usuarios de Django
 
 El sistema utiliza autenticación nativa de Django (`django.contrib.auth`) con contraseñas hasheadas mediante `User.objects.create_user()`.
 
-Podés crear un usuario autorizado localmente con:
-```bash
-python manage.py seed_users --email tu_correo@ejemplo.com --password tu_clave_segura --staff
-```
-*(O bien usando `python manage.py createsuperuser`, o configurando `UMSA_ADMIN_EMAIL` y `UMSA_ADMIN_PASSWORD` en `.env`.)*
+### Credenciales de acceso (entorno de evaluación / demo)
+- **Email:** `valentinagalo12@gmail.com`
+- **Contraseña:** `1234`
+- **Usuario secundario (docente):** `mauriciocasals90@gmail.com` / `1234`
+
+> Si clonás el repositorio desde cero (sin `db.sqlite3` local), podés registrar estas credenciales o crear cualquier usuario nuevo con contraseña hasheada ejecutando:
+> ```bash
+> python manage.py seed_users --email valentinagalo12@gmail.com --password 1234 --staff
+> python manage.py seed_users --email mauriciocasals90@gmail.com --password 1234 --staff
+> ```
+> *(También podés usar `python manage.py createsuperuser`, o definir `UMSA_ADMIN_EMAIL` y `UMSA_ADMIN_PASSWORD` en `.env` para que `seed_users` los cree automáticamente.)*
 
 ---
 
